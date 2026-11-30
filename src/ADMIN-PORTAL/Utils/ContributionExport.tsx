@@ -142,7 +142,6 @@ const exportContributionsPdf = (rows: ContributionDetail[], meta: ExportMeta): v
     styles: { fontSize: 8, cellPadding: 2 },
     headStyles: { fillColor: [27, 55, 99] },
     footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42] },
-    columnStyles: { [AMOUNT_COL]: { halign: "right" } },
   });
 
   doc.save(`${fileBase(meta)}.pdf`);
