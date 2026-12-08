@@ -225,13 +225,12 @@ const ContributionMasterApprovalView: React.FC = () => {
       const res = await ContributionMasterService.approve({
         masterId: id,
         approve: true,
-        currentUserId: undefined,
       });
       setResult(res);
       const updated = await ContributionMasterService.getById(id);
       setData(updated);
-    } catch {
-      setError("Approval failed. Please try again.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Approval failed. Please try again.");
     } finally {
       setApproving(false);
     }
