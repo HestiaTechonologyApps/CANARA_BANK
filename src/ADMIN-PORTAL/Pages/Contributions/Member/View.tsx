@@ -9,6 +9,7 @@ import MemberAccountsDetailsService from "../../../Services/Contributions/Member
 import type { RefundContribution } from "../../../Types/Claims/Refund.types";
 import RefundContributionService from "../../../Services/Claims/Refund.services";
 import KiduServerTableNavbar from "../../../../Components/KiduServerTableNavbar";
+import { MemberExportButtons } from "../../../Utils/MemberViewExport";
 
 const THEME = "#1B3763";
 const THEME_SOFT = "#EEF1F7";
@@ -532,6 +533,13 @@ table.mv-summary-table tbody tr:last-child td { border-bottom: none; }
         <button className="mv-btn mv-btn-outline" onClick={() => navigate("/dashboard/contributions/member-list")}>
           <i className="bi bi-arrow-left" /> Back
         </button>
+        <MemberExportButtons
+          member={member}
+          contributions={contributions}
+          approvedRefundTotal={approvedRefundTotal}
+          disabled={loading || contribLoading || deleting}
+          buttonClassName="mv-btn mv-btn-outline"
+        />
         <button className="mv-btn mv-btn-primary" onClick={handleEdit}>
           <i className="bi bi-pencil" /> Edit
         </button>
@@ -576,7 +584,7 @@ table.mv-summary-table tbody tr:last-child td { border-bottom: none; }
       <div className="mv-grid">
         <SectionCard title="Personal Details" icon="bi-person-vcard">
           <InfoRow icon="bi-gender-ambiguous" label="Gender" value={member.gender} />
-          <InfoRow icon="bi-calendar" label="Date of Birth" value={member.dobString} />
+                    <InfoRow icon="bi-calendar" label="Date of Birth" value={member.dobString} />
           <InfoRow icon="bi-hash" label="DP Code" value={member.dpCode} />
           <InfoRow icon="bi-person-badge" label="Old Staff No" value={member.oldStaffNo} />
         </SectionCard>
@@ -625,12 +633,6 @@ table.mv-summary-table tbody tr:last-child td { border-bottom: none; }
         </SectionCard>
       </div>
 
-     {/* <div className="mv-monthly-section">
-  <div className="mv-contrib-header">
-    <div className="mv-contrib-header-title">
-      <i className="bi bi-calendar3" /> Monthly Contribution Summary
-    </div>
-  </div> */}
   <div className="mv-monthly-section">
   <div className="mv-contrib-header">
     <div className="mv-contrib-header-title">
@@ -706,7 +708,7 @@ table.mv-summary-table tbody tr:last-child td { border-bottom: none; }
       </table>
     </div>
   )}
-</div>  
+</div>
 
       <div className="mv-contrib-section">
         <div className="mv-contrib-header">
@@ -764,7 +766,6 @@ table.mv-summary-table tbody tr:last-child td { border-bottom: none; }
               <tbody>
                 {contributions.map((c) => (
                   <tr key={c.accountId}>
-                    {/* <td>{monthLabel(c.monthCode)} {c.yearOf}</td> */}
                     <td>
                       <span className="mv-month-year-badge">
                         {monthLabel(c.monthCode).slice(0, 3)} {c.yearOf}

@@ -25,3 +25,5 @@ dist-ssr
 
 #Evvironment Variable
 .env*
+ member_view_export_bundle.md
+ staff_contribution_bundle.md
