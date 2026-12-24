@@ -83,6 +83,7 @@ export type ContributionReportType =
   | "WRONGCIRCLE"
   | "PARKEDITEMS"
   | "ALL"
+  | "VALID"
   | "DEFAULTER";
 
 export interface ContributionReportParams {

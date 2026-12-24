@@ -6,7 +6,7 @@ import AuthService from "../../../Services/Auth.services";
 
 
 // Resolve the logged-in user's id from the stored user, then fall back to the JWT claims.
-const readSessionUserId = (): number | undefined => {
+export const readSessionUserId = (): number | undefined => {
   const toId = (v: unknown): number | undefined => {
     const n = Number(v);
     return v !== undefined && v !== null && v !== "" && Number.isFinite(n) && n > 0 ? n : undefined;

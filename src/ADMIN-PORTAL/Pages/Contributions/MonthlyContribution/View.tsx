@@ -25,7 +25,7 @@ import type {
 } from "../../../Types/Contributions/MonthlyContributionMasters.types";
 import MonthlyContributionMasterService from "../../../Services/Contributions/MonthlyContributionMasters.services";
 import MonthlyContributionService from "../../../Services/Contributions/MonthlyContribution.services";
-import ContributionMasterService from "../../../Services/Contributions/ContributionMaster.services";
+import ContributionMasterService, { readSessionUserId } from "../../../Services/Contributions/ContributionMaster.services";
 import UserService from "../../../Services/Settings/User.services";
 import { ExportButtons } from "../../../Utils/ContributionExport";
 import toast from "react-hot-toast";
@@ -67,7 +67,7 @@ const AVATAR_COLORS = [
 const avatarColor = (name: string) =>
   AVATAR_COLORS[name.charCodeAt(0) % AVATAR_COLORS.length];
 
-const CURRENT_USER_ID = 1;
+
 
 const PARK_ELIGIBLE_REPORT_TYPES: ContributionReportType[] = [
   "NEWMEMBERS",
@@ -211,6 +211,7 @@ const REPORT_TABS: Array<{
   blocksForward?: boolean;
 }> = [
     { type: "NEWMEMBERS", label: "New Members", icon: "👤", accent: "#0d7377", description: "Staff found in this file who are not yet registered as members.", actionLabel: "+ Create Member", modalType: "member", blocksForward: true },
+    { type: "VALID", label: "Valid Records", icon: "✅", accent: "#16a34a", description: "Records with nothing missing. Parked members are not included." },
     { type: "WRONGBRANCH", label: "Wrong Branch", icon: "🏢", accent: "#e67e22", description: "Records where the DP code doesn't match any known branch.", actionLabel: "+ Create Branch", modalType: "branch", blocksForward: true },
     { type: "WRONGCIRCLE", label: "Wrong Circle", icon: "⭕", accent: "#8e3b46", description: "Records where the circle code doesn't match any known circle.", actionLabel: "+ Create Circle", modalType: "circle", blocksForward: true },
     { type: "PARKEDITEMS", label: "Parked Items", icon: "🅿️", accent: "#f59e0b", description: "All records that have been parked and are awaiting resolution." },
@@ -378,7 +379,6 @@ const UnparkConfirmModal: React.FC<{
         const fetches = PARK_ELIGIBLE_REPORT_TYPES.map(type =>
           MonthlyContributionMasterService.getReport({ id: masterId, reportType: type, pageNumber: 1, pageSize: 9999 })
             .then(r => ({ type, found: r.data.some((d: ContributionDetail) => d.contributionDetailId === row.contributionDetailId) }))
-            .catch(() => ({ type, found: false }))
         );
         const results = await Promise.all(fetches);
         const remaining = results
@@ -388,6 +388,9 @@ const UnparkConfirmModal: React.FC<{
             return { type: r.type, label: tab.label, icon: tab.icon, accent: tab.accent };
           });
         setIssues(remaining);
+      } catch {
+        toast.error("Could not verify this item. Please try again.");
+        onClose();
       } finally { setChecking(false); }
     };
     check();
@@ -396,7 +399,9 @@ const UnparkConfirmModal: React.FC<{
   const doUnpark = async () => {
     setSubmitting(true); setErrorMsg("");
     try {
-      await ContributionDetailService.unpark({ detailId: row.contributionDetailId, currentUserId: CURRENT_USER_ID });
+      const userId = readSessionUserId();
+      if (userId === undefined) throw new Error("Please log in again.");
+      await ContributionDetailService.unpark({ detailId: row.contributionDetailId, currentUserId: userId });
       onSuccess(); onClose();
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to unpark item.");
@@ -584,6 +589,52 @@ const UnparkConfirmModal: React.FC<{
         </div>
       </div>
     </div>
+  );
+};
+
+const BulkUnparkButton: React.FC<{ masterId: number; onDone: () => void }> = ({ masterId, onDone }) => {
+  const [progress, setProgress] = useState("");
+
+  const fetchAll = async (reportType: ContributionReportType) => {
+    const r = await MonthlyContributionMasterService.getReport({ id: masterId, reportType, pageNumber: 1, pageSize: 9999 });
+    if (r.data.length < r.totalRecords) throw new Error("Report is incomplete. Nothing was unparked.");
+    return r.data as ContributionDetail[];
+  };
+
+  const run = async () => {
+    const userId = readSessionUserId();
+    if (userId === undefined) { toast.error("Please log in again."); return; }
+    setProgress("Checking…");
+    try {
+      const [parked, ...reports] = await Promise.all(
+        (["PARKEDITEMS", ...PARK_ELIGIBLE_REPORT_TYPES] as ContributionReportType[]).map(fetchAll)
+      );
+      const unresolved = new Set(reports.flat().map(d => d.contributionDetailId));
+      const ready = parked.filter(d => !unresolved.has(d.contributionDetailId));
+
+      if (ready.length === 0) { toast.error("No parked items are ready. Fix the reports first."); return; }
+      if (!window.confirm(`Unpark ${ready.length} of ${parked.length} parked item(s)? Keep this page open until it finishes.`)) return;
+
+      let failed = 0;
+      for (let i = 0; i < ready.length; i++) {
+        setProgress(`Unparking ${i + 1}/${ready.length}…`);
+        try {
+          await ContributionDetailService.unpark({ detailId: ready[i].contributionDetailId, currentUserId: userId });
+        } catch { failed++; }
+      }
+      if (failed) toast.error(`${ready.length - failed} unparked, ${failed} failed.`);
+      else toast.success(`${ready.length} item(s) unparked.`);
+      onDone();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Bulk unpark failed.");
+    } finally { setProgress(""); }
+  };
+
+  return (
+    <button className="unpark-btn" onClick={run} disabled={!!progress}
+      style={{ padding: "7px 14px", borderRadius: 8, border: "1.5px solid #1B3763", background: "#eff6ff", color: "#1B3763", fontSize: 12, fontWeight: 700, cursor: progress ? "not-allowed" : "pointer" }}>
+      {progress || "♻️ Unpark all ready"}
+    </button>
   );
 };
 
@@ -1295,10 +1346,13 @@ const ReportRow: React.FC<{
   selectable?: boolean;
   selected?: boolean;
   onToggleSelect?: (id: number) => void;
-}> = ({ row, rank, reportType, onAction, actionLabel, accent, onPark, onUnpark, selectable, selected, onToggleSelect }) => {
+  hideActions?: boolean;
+}> = ({ row, rank, reportType, onAction, actionLabel, accent, onPark, onUnpark, selectable, selected, onToggleSelect, hideActions }) => {
   const isParkedItemsTab = reportType === "PARKEDITEMS";
 
   const renderActions = () => {
+
+    if (hideActions) return <span />;
 
     if (isParkedItemsTab) {
       return (
@@ -1394,7 +1448,8 @@ const ReportPanel: React.FC<{
   onCountsChange: (counts: Partial<Record<ContributionReportType, number>>) => void;
   onGoToReport: (type: ContributionReportType) => void;
   onUnparked?: (row: ContributionDetail) => void;
-}> = ({ masterId, onCountsChange, onGoToReport, onUnparked }) => {
+  onBulkUnparked?: () => void;
+}> = ({ masterId, onCountsChange, onGoToReport, onUnparked, onBulkUnparked }) => {
   const [activeReport, setActiveReport] = useState<ContributionReportType>("NEWMEMBERS");
   const [rows, setRows] = useState<ContributionDetail[]>([]);
   const [total, setTotal] = useState(0);
@@ -1410,20 +1465,27 @@ const ReportPanel: React.FC<{
   const [selectedDetailIds, setSelectedDetailIds] = useState<number[]>([]);
   const [bulkParkOpen, setBulkParkOpen] = useState(false);
   const [parkAllLoading, setParkAllLoading] = useState(false);
+  // null = not known yet (still loading, or a report failed)
+  const [validRows, setValidRows] = useState<ContributionDetail[] | null>(null);
 
   const PAGE_SIZE = 10;
   const currentTab = REPORT_TABS.find(t => t.type === activeReport)!;
 
   const loadTabCounts = useCallback(async () => {
     setCountsLoading(true);
+    setValidRows(null);
     try {
+      const fullReports: Partial<Record<ContributionReportType, ContributionDetail[]>> = {};
       const results = await Promise.all(
-        REPORT_TABS.map(tab => {
+        REPORT_TABS.filter(tab => tab.type !== "VALID").map(tab => {
 
-          if (tab.blocksForward) {
+          if (tab.blocksForward || tab.type === "ALL") {
             return MonthlyContributionMasterService.getReport({ id: masterId, reportType: tab.type, pageNumber: 1, pageSize: 9999 })
-              .then(r => ({ type: tab.type, count: r.data.filter(d => !d.isParked).length }))
-              .catch(() => ({ type: tab.type, count: 0 }));
+              .then(r => {
+                if (r.data.length >= r.totalRecords) fullReports[tab.type] = r.data;
+                return { type: tab.type, count: tab.blocksForward ? r.data.filter(d => !d.isParked).length : r.totalRecords };
+              })
+              .catch(() => ({ type: tab.type, count: undefined }));
           }
           return MonthlyContributionMasterService.getReport({ id: masterId, reportType: tab.type, pageNumber: 1, pageSize: 1 })
             .then(r => ({ type: tab.type, count: r.totalRecords }))
@@ -1431,7 +1493,16 @@ const ReportPanel: React.FC<{
         })
       );
       const counts: Partial<Record<ContributionReportType, number>> = {};
-      results.forEach(r => { counts[r.type] = r.count; });
+      results.forEach(r => { if (r.count !== undefined) counts[r.type] = r.count; });
+
+      const needed: ContributionReportType[] = ["ALL", ...PARK_ELIGIBLE_REPORT_TYPES];
+      if (needed.every(type => fullReports[type])) {
+        const issueIds = new Set(PARK_ELIGIBLE_REPORT_TYPES.flatMap(type => fullReports[type]!.map(d => d.contributionDetailId)));
+        const valid = fullReports.ALL!.filter(d => !d.isParked && !issueIds.has(d.contributionDetailId));
+        setValidRows(valid);
+        counts.VALID = valid.length;
+      }
+
       setTabCounts(counts);
       onCountsChange(counts);
     } finally { setCountsLoading(false); }
@@ -1440,6 +1511,7 @@ const ReportPanel: React.FC<{
   useEffect(() => { loadTabCounts(); }, [loadTabCounts]);
 
   const loadReport = useCallback(async () => {
+    if (activeReport === "VALID") return; // built from validRows
     setLoading(true);
     try {
       const result = await MonthlyContributionMasterService.getReport({ id: masterId, reportType: activeReport, pageNumber: page, pageSize: PAGE_SIZE });
@@ -1466,10 +1538,16 @@ const ReportPanel: React.FC<{
     loadTabCounts();
   };
 
+  const isValidTab = activeReport === "VALID";
+  const shownRows = isValidTab ? (validRows ?? []).slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) : rows;
+  const shownTotal = isValidTab ? (validRows?.length ?? 0) : total;
+  const shownTotalPages = isValidTab ? Math.ceil(shownTotal / PAGE_SIZE) : totalPages;
+  const shownLoading = isValidTab ? countsLoading : loading;
+
   const eligibleIds =
-    activeReport === "PARKEDITEMS"
+    activeReport === "PARKEDITEMS" || isValidTab
       ? []
-      : rows.filter(r => !r.isParked).map(r => r.contributionDetailId);
+      : shownRows.filter(r => !r.isParked).map(r => r.contributionDetailId);
   const allEligibleSelected =
     eligibleIds.length > 0 && eligibleIds.every(id => selectedDetailIds.includes(id));
 
@@ -1549,13 +1627,16 @@ const ReportPanel: React.FC<{
                   }}
                 />
               )}
+              {activeReport === "PARKEDITEMS" && total > 0 && (
+                <BulkUnparkButton masterId={masterId} onDone={() => { refreshAll(); onBulkUnparked?.(); }} />
+              )}
               {currentTab.blocksForward && (tabCounts[activeReport] ?? 0) > 0 && (
                 <button className="park-btn" onClick={handleParkAll} disabled={parkAllLoading}
                   style={{ padding: "7px 14px", borderRadius: 8, border: "1.5px solid #f59e0b", background: "#fffbeb", color: "#b45309", fontSize: 12, fontWeight: 700, cursor: parkAllLoading ? "not-allowed" : "pointer", transition: "all 0.15s", fontFamily: "'Sora',sans-serif", opacity: parkAllLoading ? 0.7 : 1 }}>
                   {parkAllLoading ? "Loading…" : `🅿️ Park All (${(tabCounts[activeReport] ?? 0).toLocaleString()})`}
                 </button>
               )}
-              {total > 0 && <span style={{ background: `${currentTab.accent}14`, color: currentTab.accent, fontWeight: 700, fontSize: 13, padding: "6px 16px", borderRadius: 99 }}>{total.toLocaleString()} records</span>}
+              {shownTotal > 0 && <span style={{ background: `${currentTab.accent}14`, color: currentTab.accent, fontWeight: 700, fontSize: 13, padding: "6px 16px", borderRadius: 99 }}>{shownTotal.toLocaleString()} records</span>}
             </div>
           </div>
           <div style={{ display: "flex", gap: 4, overflowX: "auto" }}>
@@ -1589,7 +1670,7 @@ const ReportPanel: React.FC<{
               )}
               <span>#</span>
             </div>
-            <span>Name</span><span>Staff No</span><span>DP Code</span><span>Circle</span><span>Period</span><span>Amount</span><span>Actions</span>
+            <span>Name</span><span>Staff No</span><span>DP Code</span><span>Circle</span><span>Period</span><span>Amount</span><span>{isValidTab ? "" : "Actions"}</span>
           </div>
         </div>
         {selectedDetailIds.length > 0 && (
@@ -1605,12 +1686,14 @@ const ReportPanel: React.FC<{
             </button>
           </div>
         )}
-        {loading ? (
+        {shownLoading ? (
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "60px 0", gap: 12 }}>
             <div style={{ width: 36, height: 36, border: "3px solid #e2e8f0", borderTop: `3px solid ${currentTab.accent}`, borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
             <p style={{ color: "#94a3b8", fontSize: 13 }}>Loading {currentTab.label}…</p>
           </div>
-        ) : rows.length === 0 ? (
+        ) : isValidTab && validRows === null ? (
+          <div style={{ textAlign: "center", padding: "60px 0", color: "#94a3b8", fontSize: 14, fontWeight: 600 }}>Could not load valid records. Please refresh the page.</div>
+        ) : shownRows.length === 0 ? (
           <div style={{ textAlign: "center", padding: "60px 0", color: "#94a3b8" }}>
             <div style={{ fontSize: 36, marginBottom: 10 }}>{currentTab.icon}</div>
             <p style={{ fontSize: 14, fontWeight: 600 }}>No {currentTab.label} found</p>
@@ -1618,7 +1701,7 @@ const ReportPanel: React.FC<{
           </div>
         ) : (
           <div style={{ background: "#fff" }}>
-            {rows.map((row, i) => (
+            {shownRows.map((row, i) => (
               <ReportRow
                 key={row.contributionDetailId}
                 row={row}
@@ -1629,14 +1712,15 @@ const ReportPanel: React.FC<{
                 accent={currentTab.accent}
                 onPark={r => setParkRow(r)}
                 onUnpark={r => setUnparkRow(r)}
-                selectable={activeReport !== "PARKEDITEMS" && !row.isParked}
+                selectable={!isValidTab && activeReport !== "PARKEDITEMS" && !row.isParked}
+                hideActions={isValidTab}
                 selected={selectedDetailIds.includes(row.contributionDetailId)}
                 onToggleSelect={toggleSelectOne}
               />
             ))}
           </div>
         )}
-        {totalPages > 1 && !loading && <div style={{ padding: "0 0 20px" }}><Pagination page={page} totalPages={totalPages} onPrev={() => setPage(p => p - 1)} onNext={() => setPage(p => p + 1)} onPageClick={p => setPage(p)} /></div>}
+        {shownTotalPages > 1 && !shownLoading && <div style={{ padding: "0 0 20px" }}><Pagination page={page} totalPages={shownTotalPages} onPrev={() => setPage(p => p - 1)} onNext={() => setPage(p => p + 1)} onPageClick={p => setPage(p)} /></div>}
       </div>
 
       {modalType === "member" && (
@@ -1702,6 +1786,7 @@ const ContributionMasterView: React.FC = () => {
 
   const [discrepancyIds, setDiscrepancyIds] = useState<Set<number>>(new Set());
   const [parkedRefreshKey, setParkedRefreshKey] = useState(0);
+  const [checkFailed, setCheckFailed] = useState(false);
 
   const PAGE_SIZE = 12;
 
@@ -1721,13 +1806,15 @@ const ContributionMasterView: React.FC = () => {
             pageSize: 9999,
           })
             .then(r => ({ type, data: r.data as ContributionDetail[] }))
-            .catch(() => ({ type, data: [] as ContributionDetail[] }))
+            .catch(() => ({ type, data: null }))
         )
       );
+      setCheckFailed(results.some(r => r.data === null));
 
       const ids = new Set<number>();
       const counts: Partial<Record<ContributionReportType, number>> = {};
       results.forEach(({ type, data }) => {
+        if (!data) return;
         data.forEach(d => ids.add(d.contributionDetailId));  // all rows -> Park button
         counts[type] = data.filter(d => !d.isParked).length; // open problems -> Forward gate
       });
@@ -1743,6 +1830,7 @@ const ContributionMasterView: React.FC = () => {
 
   const handleForward = async () => {
     if (!masterId) return;
+    if (checkFailed) { toast.error("Could not check the reports. Refresh the page before forwarding."); return; }
     setForwarding(true);
     setForwardError("");
     try {
@@ -2114,6 +2202,7 @@ const ContributionMasterView: React.FC = () => {
                 masterId={masterId}
                 onCountsChange={handleCountsChange}
                 onGoToReport={handleGoToReport}
+                onBulkUnparked={() => { loadDetails(); loadDiscrepancyData(); setParkedRefreshKey(k => k + 1); }}
               />
             )}
           </div>

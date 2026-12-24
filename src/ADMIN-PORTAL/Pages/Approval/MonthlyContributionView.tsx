@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import ContributionMasterService from "../../Services/Contributions/ContributionMaster.services";
 import UserService from "../../Services/Settings/User.services";
+import MonthlyContributionService from "../../Services/Contributions/MonthlyContribution.services";
 import type { ContributionMaster, ApproveResponse } from "../../Types/Contributions/ContributionMaster.types";
 
 const fmt = (n: number | string) => {
@@ -189,6 +190,14 @@ const ContributionMasterApprovalView: React.FC = () => {
   const [approvedByName, setApprovedByName] = useState<string>("—");
 
   const id = masterId ? parseInt(masterId, 10) : null;
+  const [parkedCount, setParkedCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!id) return;
+    MonthlyContributionService.getParkedCount(id)
+      .then(setParkedCount)
+      .catch(() => setParkedCount(null));
+  }, [id]);
 
   useEffect(() => {
     if (!id) { setError("Invalid master ID."); setLoading(false); return; }
@@ -329,6 +338,18 @@ const ContributionMasterApprovalView: React.FC = () => {
             )}
           </div>
         </div>
+
+        {!approved && (!!parkedCount || error?.includes("parked item")) && (
+          <div style={{ background: "#fffbeb", border: "1.5px solid #fcd34d", borderRadius: 12, padding: "12px 18px", marginBottom: 16, display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10, color: "#92400e", fontSize: 13, fontWeight: 600 }}>
+            <span>{parkedCount || "Some"} parked item(s) must be resolved and unparked before approval.</span>
+            <button
+              onClick={() => navigate(`/dashboard/contributions/monthlyContribution-view/${data.contributionMasterId}`)}
+              style={{ padding: "8px 14px", borderRadius: 8, border: "1.5px solid #f59e0b", background: "#fff", color: "#b45309", fontWeight: 700, cursor: "pointer" }}
+            >
+              Resolve parked items
+            </button>
+          </div>
+        )}
 
         {result && (
           <div style={{ background: "#f0fdf4", border: "1.5px solid #86efac", borderRadius: 12, padding: "14px 20px", marginBottom: 16, display: "flex", alignItems: "center", gap: 12, animation: "fadeUp 0.3s ease both" }}>
