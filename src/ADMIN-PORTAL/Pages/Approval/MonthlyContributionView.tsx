@@ -3,7 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import ContributionMasterService from "../../Services/Contributions/ContributionMaster.services";
 import UserService from "../../Services/Settings/User.services";
 import MonthlyContributionService from "../../Services/Contributions/MonthlyContribution.services";
-import type { ContributionMaster, ApproveResponse } from "../../Types/Contributions/ContributionMaster.types";
+import type { ContributionMaster, ApproveResponse, ApprovalPreview } from "../../Types/Contributions/ContributionMaster.types";
 
 const fmt = (n: number | string) => {
   const num = typeof n === "string" ? parseFloat(n) : n;
@@ -120,7 +120,11 @@ const ConfirmModal: React.FC<{
   onClose: () => void;
   onConfirm: () => void;
   approving: boolean;
-}> = ({ data, onClose, onConfirm, approving }) => (
+  preview: ApprovalPreview | null;
+  previewError: string | null;
+}> = ({ data, onClose, onConfirm, approving, preview, previewError }) => {
+  const approveDisabled = approving || !preview || preview.readyEntries === 0;
+  return (
   <div
     style={{ position: "fixed", inset: 0, zIndex: 1200, background: "rgba(15,23,42,0.55)", display: "flex", alignItems: "center", justifyContent: "center", animation: "fadeIn 0.2s ease", backdropFilter: "blur(4px)", padding: "16px" }}
     onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
@@ -144,14 +148,21 @@ const ConfirmModal: React.FC<{
           You are about to approve contribution{" "}
           <strong style={{ color: "#0f172a" }}>#{data.contributionMasterId}</strong> for{" "}
           <strong style={{ color: "#0f172a" }}>{toMonthName(data.month)} {toFullYear(data.year)}</strong>.
-          This will post all entries to accounts.
         </p>
         <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 10, padding: "12px 14px" }}>
           <p style={{ margin: "0 0 4px", fontSize: 10, fontWeight: 700, color: "#1d4ed8", textTransform: "uppercase", letterSpacing: "0.06em" }}>ℹ️ What happens next</p>
-          <p style={{ margin: 0, fontSize: 12, color: "#1d4ed8", lineHeight: 1.5 }}>
-            All {data.totalentry} entries totalling{" "}
-            <strong>{fmt(Number(data.totalamount))}</strong> will be posted and marked as approved.
-          </p>
+          <div style={{ fontSize: 12, color: "#1d4ed8", lineHeight: 1.5 }}>
+            {previewError ? (
+              <span style={{ color: "#dc2626" }}>{previewError}</span>
+            ) : !preview ? (
+              "Checking entries…"
+            ) : (
+              <>
+                <div><strong>{preview.readyEntries}</strong> entries (<strong>{fmt(preview.readyAmount)}</strong>) will be posted to accounts.</div>
+                <div><strong>{preview.pendingEntries}</strong> entries (<strong>{fmt(preview.pendingAmount)}</strong>) will stay pending.</div>
+              </>
+            )}
+          </div>
         </div>
       </div>
       <div style={{ padding: "12px 26px 22px", display: "flex", gap: 10, borderTop: "1.5px solid #f1f5f9" }}>
@@ -166,8 +177,8 @@ const ConfirmModal: React.FC<{
         <button
           className="apv-confirm-yes"
           onClick={onConfirm}
-          disabled={approving}
-          style={{ flex: 1, padding: "11px 0", borderRadius: 10, border: "none", background: "#1B3763", color: "#fff", fontSize: 13, fontWeight: 700, cursor: approving ? "not-allowed" : "pointer", transition: "all 0.15s", fontFamily: "'Sora',sans-serif", opacity: approving ? 0.7 : 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
+          disabled={approveDisabled}
+          style={{ flex: 1, padding: "11px 0", borderRadius: 10, border: "none", background: "#1B3763", color: "#fff", fontSize: 13, fontWeight: 700, cursor: approveDisabled ? "not-allowed" : "pointer", transition: "all 0.15s", fontFamily: "'Sora',sans-serif", opacity: approveDisabled ? 0.5 : 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
         >
           {approving && <div style={{ width: 13, height: 13, border: "2px solid rgba(255,255,255,0.4)", borderTop: "2px solid #fff", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} />}
           {approving ? "Approving…" : "✅ Yes, Approve"}
@@ -175,7 +186,8 @@ const ConfirmModal: React.FC<{
       </div>
     </div>
   </div>
-);
+  );
+};
 
 const ContributionMasterApprovalView: React.FC = () => {
   const { masterId } = useParams<{ masterId: string }>();
@@ -187,6 +199,8 @@ const ContributionMasterApprovalView: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ApproveResponse | null>(null);
   const [showModal, setShowModal] = useState(false);
+  const [preview, setPreview] = useState<ApprovalPreview | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [approvedByName, setApprovedByName] = useState<string>("—");
 
   const id = masterId ? parseInt(masterId, 10) : null;
@@ -206,6 +220,17 @@ const ContributionMasterApprovalView: React.FC = () => {
       .catch(() => setError("Failed to load contribution details."))
       .finally(() => setLoading(false));
   }, [id]);
+
+  useEffect(() => {
+    if (!showModal || !id) return;
+    let cancelled = false;
+    setPreview(null);
+    setPreviewError(null);
+    ContributionMasterService.getApprovalPreview(id)
+      .then((p) => { if (!cancelled) setPreview(p); })
+      .catch(() => { if (!cancelled) setPreviewError("Could not load the preview. Close this box and try again."); });
+    return () => { cancelled = true; };
+  }, [showModal, id]);
 
   useEffect(() => {
     if (!data?.approvedBy) { setApprovedByName("—"); return; }
@@ -466,6 +491,8 @@ const ContributionMasterApprovalView: React.FC = () => {
           onClose={() => setShowModal(false)}
           onConfirm={handleApprove}
           approving={approving}
+          preview={preview}
+          previewError={previewError}
         />
       )}
     </>

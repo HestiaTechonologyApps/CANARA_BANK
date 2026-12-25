@@ -1017,34 +1017,6 @@ const StatBrick: React.FC<{ label: string; value: string | number; accent?: stri
   </div>
 );
 
-const ForwardGateBanner: React.FC<{
-  blockers: { type: ContributionReportType; label: string; count: number; icon: string; accent: string }[];
-  onGoToReport: (type: ContributionReportType) => void;
-}> = ({ blockers, onGoToReport }) => (
-  <div style={{ background: "#fff8f0", border: "1.5px solid #fde68a", borderRadius: 14, padding: "16px 20px", marginBottom: 16 }}>
-    <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
-      <div style={{ width: 32, height: 32, borderRadius: 9, background: "#fef3c7", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16 }}>🔒</div>
-      <div>
-        <p style={{ margin: 0, fontSize: 13, fontWeight: 800, color: "#92400e" }}>Forward Blocked</p>
-        <p style={{ margin: "2px 0 0", fontSize: 11, color: "#b45309" }}>Resolve all issues before this contribution can be forwarded</p>
-      </div>
-    </div>
-    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-      {blockers.map(b => (
-        <button key={b.type} onClick={() => onGoToReport(b.type)}
-          style={{ display: "flex", alignItems: "center", gap: 6, background: `${b.accent}12`, border: `1.5px solid ${b.accent}40`, borderRadius: 99, padding: "5px 12px", cursor: "pointer", fontFamily: "'Sora',sans-serif", transition: "all 0.15s" }}
-          onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = `${b.accent}22`; }}
-          onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = `${b.accent}12`; }}
-        >
-          <span style={{ fontSize: 13 }}>{b.icon}</span>
-          <span style={{ fontSize: 12, fontWeight: 700, color: b.accent }}>{b.label}</span>
-          <span style={{ background: b.accent, color: "#fff", fontSize: 10, fontWeight: 800, padding: "1px 7px", borderRadius: 99, fontFamily: "'JetBrains Mono',monospace" }}>{b.count}</span>
-        </button>
-      ))}
-    </div>
-  </div>
-);
-
 const MasterPanel: React.FC<{
   master: MonthlyContributionMaster;
   onForward: () => void;
@@ -1536,6 +1508,7 @@ const ReportPanel: React.FC<{
   const refreshAll = () => {
     loadReport();
     loadTabCounts();
+    onBulkUnparked?.(); // also reload the summary and Entries list
   };
 
   const isValidTab = activeReport === "VALID";
@@ -1628,7 +1601,7 @@ const ReportPanel: React.FC<{
                 />
               )}
               {activeReport === "PARKEDITEMS" && total > 0 && (
-                <BulkUnparkButton masterId={masterId} onDone={() => { refreshAll(); onBulkUnparked?.(); }} />
+                <BulkUnparkButton masterId={masterId} onDone={refreshAll} />
               )}
               {currentTab.blocksForward && (tabCounts[activeReport] ?? 0) > 0 && (
                 <button className="park-btn" onClick={handleParkAll} disabled={parkAllLoading}
@@ -1862,18 +1835,20 @@ const ContributionMasterView: React.FC = () => {
     return () => clearTimeout(t);
   }, [search]);
 
-  useEffect(() => {
+  // Does not touch masterLoading, so a reload won't reset the open tab.
+  const loadMaster = useCallback(async () => {
     if (!masterId) return;
-    (async () => {
-      try {
-        setMasterLoading(true);
-        const all = await MonthlyContributionMasterService.getAll();
-        const found = all.find(item => String(item.contributionMasterId) === String(masterId));
-        if (found) setMaster(found as unknown as MonthlyContributionMaster);
-      } catch (err) { console.error(err); }
-      finally { setMasterLoading(false); }
-    })();
+    try {
+      const all = await MonthlyContributionMasterService.getAll();
+      const found = all.find(item => String(item.contributionMasterId) === String(masterId));
+      if (found) setMaster(found as unknown as MonthlyContributionMaster);
+    } catch (err) { console.error(err); }
   }, [masterId]);
+
+  useEffect(() => {
+    setMasterLoading(true);
+    loadMaster().finally(() => setMasterLoading(false));
+  }, [loadMaster]);
 
   const loadDetails = useCallback(async () => {
     if (!masterId) return;
@@ -1923,6 +1898,7 @@ const ContributionMasterView: React.FC = () => {
 
   const handleParkSuccess = () => {
     setParkRow(null);
+    loadMaster();
     loadDetails();
     loadDiscrepancyData();
   };
@@ -1946,6 +1922,7 @@ const ContributionMasterView: React.FC = () => {
   const handleUnparkSuccess = () => {
     if (unparkRow) applyUnparkToMaster(unparkRow);
     setUnparkRow(null);
+    loadMaster();
     loadDetails();
     loadDiscrepancyData();
   };
@@ -2019,10 +1996,6 @@ const ContributionMasterView: React.FC = () => {
             {/* ── Entries section ── */}
             {mainSection === "entries" && (
               <>
-                {!countsLoading && forwardBlockers.length > 0 && (
-                  <ForwardGateBanner blockers={forwardBlockers} onGoToReport={handleGoToReport} />
-                )}
-
                 {/* <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 18, flexWrap: "wrap", gap: 10 }}>
                   <div>
                     <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800, color: "#0f172a", letterSpacing: "-0.4px" }}>Contribution Entries</h2>
@@ -2202,7 +2175,7 @@ const ContributionMasterView: React.FC = () => {
                 masterId={masterId}
                 onCountsChange={handleCountsChange}
                 onGoToReport={handleGoToReport}
-                onBulkUnparked={() => { loadDetails(); loadDiscrepancyData(); setParkedRefreshKey(k => k + 1); }}
+                onBulkUnparked={() => { loadMaster(); loadDetails(); loadDiscrepancyData(); setParkedRefreshKey(k => k + 1); }}
               />
             )}
           </div>

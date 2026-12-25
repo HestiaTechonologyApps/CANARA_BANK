@@ -57,6 +57,13 @@ export interface ApproveParams {
   currentUserId?: number;  
 }
 
+export interface ApprovalPreview {
+  readyEntries:   number;
+  readyAmount:    number;
+  pendingEntries: number;
+  pendingAmount:  number;
+}
+
 export interface ApproveResponse {
   message:       string;
   approvedCount: number;

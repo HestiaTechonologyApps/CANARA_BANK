@@ -1,7 +1,7 @@
 import { API_ENDPOINTS } from "../../../CONSTANTS/API_ENDPOINTS";
 import HttpService from "../../../Services/Http.services";
 import type { CustomResponse } from "../../../Types/ApiTypes";
-import type { ApproveParams, ApproveResponse, ContributionMaster, ParkedItemsParams, ParkedItemsResponse } from "../../Types/Contributions/ContributionMaster.types";
+import type { ApprovalPreview, ApproveParams, ApproveResponse, ContributionMaster, ParkedItemsParams, ParkedItemsResponse } from "../../Types/Contributions/ContributionMaster.types";
 import AuthService from "../../../Services/Auth.services";
 
 
@@ -105,6 +105,18 @@ export default class ContributionMasterService {
     );
 
     return response?.value ?? response;
+  }
+
+  static async getApprovalPreview(masterId: number): Promise<ApprovalPreview> {
+    const response = await HttpService.callApi<CustomResponse<ApprovalPreview>>(
+      API_ENDPOINTS.CONTRIBUTION_MASTER.APPROVAL_PREVIEW(masterId),
+      "GET"
+    );
+
+    if (!response?.isSucess || !response.value) {
+      throw new Error(response?.customMessage || response?.error || "Could not load the approval preview.");
+    }
+    return response.value;
   }
 
   static async approve({

@@ -190,6 +190,7 @@ LOOKUP: {
    FORWARD: (masterId: number) => `${API_BASE_URL}/ContributionMaster/${masterId}/forward`,
    GET_PARKED:(masterId:number)=>`${API_BASE_URL}/ContributionMaster/${masterId}/parked`,
    APPROVE: (masterId: number) => `${API_BASE_URL}/ContributionMaster/${masterId}/approve`,
+   APPROVAL_PREVIEW: (masterId: number) => `${API_BASE_URL}/ContributionMaster/${masterId}/approval-preview`,
   },
   MEMBER_ACCOUNTS_DETAILS:{
     GET_BY_ID:(id: number)=>`${API_BASE_URL}/MemberAccountsDetails/${id}`,
