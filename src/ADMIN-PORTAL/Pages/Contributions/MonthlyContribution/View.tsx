@@ -1437,27 +1437,20 @@ const ReportPanel: React.FC<{
   const [selectedDetailIds, setSelectedDetailIds] = useState<number[]>([]);
   const [bulkParkOpen, setBulkParkOpen] = useState(false);
   const [parkAllLoading, setParkAllLoading] = useState(false);
-  // null = not known yet (still loading, or a report failed)
-  const [validRows, setValidRows] = useState<ContributionDetail[] | null>(null);
 
   const PAGE_SIZE = 10;
   const currentTab = REPORT_TABS.find(t => t.type === activeReport)!;
 
   const loadTabCounts = useCallback(async () => {
     setCountsLoading(true);
-    setValidRows(null);
     try {
-      const fullReports: Partial<Record<ContributionReportType, ContributionDetail[]>> = {};
       const results = await Promise.all(
-        REPORT_TABS.filter(tab => tab.type !== "VALID").map(tab => {
+        REPORT_TABS.map(tab => {
 
-          if (tab.blocksForward || tab.type === "ALL") {
+          if (tab.blocksForward) {
             return MonthlyContributionMasterService.getReport({ id: masterId, reportType: tab.type, pageNumber: 1, pageSize: 9999 })
-              .then(r => {
-                if (r.data.length >= r.totalRecords) fullReports[tab.type] = r.data;
-                return { type: tab.type, count: tab.blocksForward ? r.data.filter(d => !d.isParked).length : r.totalRecords };
-              })
-              .catch(() => ({ type: tab.type, count: undefined }));
+              .then(r => ({ type: tab.type, count: r.data.filter(d => !d.isParked).length }))
+              .catch(() => ({ type: tab.type, count: 0 }));
           }
           return MonthlyContributionMasterService.getReport({ id: masterId, reportType: tab.type, pageNumber: 1, pageSize: 1 })
             .then(r => ({ type: tab.type, count: r.totalRecords }))
@@ -1465,16 +1458,7 @@ const ReportPanel: React.FC<{
         })
       );
       const counts: Partial<Record<ContributionReportType, number>> = {};
-      results.forEach(r => { if (r.count !== undefined) counts[r.type] = r.count; });
-
-      const needed: ContributionReportType[] = ["ALL", ...PARK_ELIGIBLE_REPORT_TYPES];
-      if (needed.every(type => fullReports[type])) {
-        const issueIds = new Set(PARK_ELIGIBLE_REPORT_TYPES.flatMap(type => fullReports[type]!.map(d => d.contributionDetailId)));
-        const valid = fullReports.ALL!.filter(d => !d.isParked && !issueIds.has(d.contributionDetailId));
-        setValidRows(valid);
-        counts.VALID = valid.length;
-      }
-
+      results.forEach(r => { counts[r.type] = r.count; });
       setTabCounts(counts);
       onCountsChange(counts);
     } finally { setCountsLoading(false); }
@@ -1483,7 +1467,6 @@ const ReportPanel: React.FC<{
   useEffect(() => { loadTabCounts(); }, [loadTabCounts]);
 
   const loadReport = useCallback(async () => {
-    if (activeReport === "VALID") return; // built from validRows
     setLoading(true);
     try {
       const result = await MonthlyContributionMasterService.getReport({ id: masterId, reportType: activeReport, pageNumber: page, pageSize: PAGE_SIZE });
@@ -1512,15 +1495,11 @@ const ReportPanel: React.FC<{
   };
 
   const isValidTab = activeReport === "VALID";
-  const shownRows = isValidTab ? (validRows ?? []).slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) : rows;
-  const shownTotal = isValidTab ? (validRows?.length ?? 0) : total;
-  const shownTotalPages = isValidTab ? Math.ceil(shownTotal / PAGE_SIZE) : totalPages;
-  const shownLoading = isValidTab ? countsLoading : loading;
 
   const eligibleIds =
     activeReport === "PARKEDITEMS" || isValidTab
       ? []
-      : shownRows.filter(r => !r.isParked).map(r => r.contributionDetailId);
+      : rows.filter(r => !r.isParked).map(r => r.contributionDetailId);
   const allEligibleSelected =
     eligibleIds.length > 0 && eligibleIds.every(id => selectedDetailIds.includes(id));
 
@@ -1609,7 +1588,7 @@ const ReportPanel: React.FC<{
                   {parkAllLoading ? "Loading…" : `🅿️ Park All (${(tabCounts[activeReport] ?? 0).toLocaleString()})`}
                 </button>
               )}
-              {shownTotal > 0 && <span style={{ background: `${currentTab.accent}14`, color: currentTab.accent, fontWeight: 700, fontSize: 13, padding: "6px 16px", borderRadius: 99 }}>{shownTotal.toLocaleString()} records</span>}
+              {total > 0 && <span style={{ background: `${currentTab.accent}14`, color: currentTab.accent, fontWeight: 700, fontSize: 13, padding: "6px 16px", borderRadius: 99 }}>{total.toLocaleString()} records</span>}
             </div>
           </div>
           <div style={{ display: "flex", gap: 4, overflowX: "auto" }}>
@@ -1659,14 +1638,12 @@ const ReportPanel: React.FC<{
             </button>
           </div>
         )}
-        {shownLoading ? (
+        {loading ? (
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "60px 0", gap: 12 }}>
             <div style={{ width: 36, height: 36, border: "3px solid #e2e8f0", borderTop: `3px solid ${currentTab.accent}`, borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
             <p style={{ color: "#94a3b8", fontSize: 13 }}>Loading {currentTab.label}…</p>
           </div>
-        ) : isValidTab && validRows === null ? (
-          <div style={{ textAlign: "center", padding: "60px 0", color: "#94a3b8", fontSize: 14, fontWeight: 600 }}>Could not load valid records. Please refresh the page.</div>
-        ) : shownRows.length === 0 ? (
+        ) : rows.length === 0 ? (
           <div style={{ textAlign: "center", padding: "60px 0", color: "#94a3b8" }}>
             <div style={{ fontSize: 36, marginBottom: 10 }}>{currentTab.icon}</div>
             <p style={{ fontSize: 14, fontWeight: 600 }}>No {currentTab.label} found</p>
@@ -1674,7 +1651,7 @@ const ReportPanel: React.FC<{
           </div>
         ) : (
           <div style={{ background: "#fff" }}>
-            {shownRows.map((row, i) => (
+            {rows.map((row, i) => (
               <ReportRow
                 key={row.contributionDetailId}
                 row={row}
@@ -1693,7 +1670,7 @@ const ReportPanel: React.FC<{
             ))}
           </div>
         )}
-        {shownTotalPages > 1 && !shownLoading && <div style={{ padding: "0 0 20px" }}><Pagination page={page} totalPages={shownTotalPages} onPrev={() => setPage(p => p - 1)} onNext={() => setPage(p => p + 1)} onPageClick={p => setPage(p)} /></div>}
+        {totalPages > 1 && !loading && <div style={{ padding: "0 0 20px" }}><Pagination page={page} totalPages={totalPages} onPrev={() => setPage(p => p - 1)} onNext={() => setPage(p => p + 1)} onPageClick={p => setPage(p)} /></div>}
       </div>
 
       {modalType === "member" && (
