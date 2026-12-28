@@ -1187,6 +1187,11 @@ const MasterPanel: React.FC<{
                   This will forward <strong>{nonParkedCount ?? "—"}</strong> non-parked member(s) for <strong>{toMonthName(master.month)} {toFullYear(master.year)}</strong>.<br />
                   {parkedCount ?? 0} parked member(s) will stay excluded.<br />Are you sure?
                 </p>
+                {nonParkedCount === 0 && (
+                  <p style={{ margin: "0 0 14px", fontSize: 12, fontWeight: 600, color: "#b45309", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 8, padding: "8px 10px", maxWidth: 260 }}>
+                    ⚠️ All rows are parked. Nothing will be posted until they are unparked.
+                  </p>
+                )}
                 <div style={{ display: "flex", gap: 10 }}>
                   <button className="fwd-confirm-no" onClick={() => setConfirmOpen(false)} style={{ flex: 1, padding: "11px 0", borderRadius: 10, border: "none", background: "#e2e8f0", color: "#334155", fontSize: 14, fontWeight: 700, cursor: "pointer", transition: "all 0.15s", fontFamily: "'Sora',sans-serif" }}>✕ Cancel</button>
                   <button className="fwd-confirm-yes" onClick={() => { setConfirmOpen(false); onForward(); }} disabled={forwarding} style={{ flex: 1, padding: "11px 0", borderRadius: 10, border: "none", background: "#1B3763", color: "#fff", fontSize: 14, fontWeight: 700, cursor: "pointer", transition: "all 0.15s", fontFamily: "'Sora',sans-serif", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
