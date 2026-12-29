@@ -7,11 +7,21 @@ import MemberStatusCards from "./StatusCard";
 
 const MemberList: React.FC = () => {
 
-  const [selectedStatusId, setSelectedStatusId] = useState<number | null>(null);
+  // Remember the selected status, so it stays after View -> Back
+  const [selectedStatusId, setSelectedStatusId] = useState<number | null>(() => {
+    const saved = sessionStorage.getItem("memberListStatusId");
+    return saved !== null ? Number(saved) : null;
+  });
+
+  const handleStatusSelect = (statusId: number | null) => {
+    if (statusId === null) sessionStorage.removeItem("memberListStatusId");
+    else sessionStorage.setItem("memberListStatusId", String(statusId));
+    setSelectedStatusId(statusId);
+  };
   
   return (
     <>
-     <MemberStatusCards selectedStatusId={selectedStatusId} onSelect={setSelectedStatusId} />
+     <MemberStatusCards selectedStatusId={selectedStatusId} onSelect={handleStatusSelect} />
      
 <KiduServerTableList
       key={selectedStatusId ?? "all"}   // remounts table -> fresh fetchData closure + initial load
