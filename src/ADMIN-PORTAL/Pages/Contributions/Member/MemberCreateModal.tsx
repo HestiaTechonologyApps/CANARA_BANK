@@ -68,7 +68,7 @@ const MemberCreateModal: React.FC<MemberCreateModalProps> = ({
 
   const fields: Field[] = [
     { name: "staffNo", label: "Staff No", type: "number", required: true },
-    { name: "name", label: "Name", type: "text", required: true, minLength: 2, maxLength: 150, pattern: /^[a-zA-Z\s]+$/ },
+    { name: "name", label: "Name", type: "text", required: true, minLength: 2, maxLength: 150, pattern: /^[a-zA-Z\s.'-]+$/ },
     { name: "genderId", label: "Gender", type: "select", required: true, options: genderOptions, placeholder: "Select gender" },
     { name: "designationId", label: "Designation", type: "popup", required: true, placeholder: "Select designation" },
     { name: "categoryId", label: "Category", type: "popup", required: true, placeholder: "Select category" },
@@ -77,7 +77,7 @@ const MemberCreateModal: React.FC<MemberCreateModalProps> = ({
     { name: "dob", label: "Date of Birth", type: "date", required: true, max: today },
     { name: "doj", label: "Date of Joining", type: "date", required: true, max: today },
     { name: "dojtoScheme", label: "DOJ to Scheme", type: "date", required: true },
-    { name: "nominee", label: "Nominee Name", type: "text", pattern: /^[a-zA-Z\s]+$/ },
+    { name: "nominee", label: "Nominee Name", type: "text", pattern: /^[a-zA-Z\s.'-]+$/ },
     { name: "nomineeRelation", label: "Nominee Relation", type: "select", options: nomineeRelationOptions, placeholder: "Select relation", disabled: !nomineeValue.trim() },
     { name: "nomineeIDentity", label: "Nominee Identity", type: "text", placeholder: "Aadhar / PAN etc.", disabled: !nomineeValue.trim() },
     { name: "unionMember", label: "Union Member", type: "select", options: unionMemberOptions, placeholder: "Select" },
